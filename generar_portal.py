@@ -606,11 +606,13 @@ function ver(id){
       +'<span class="grp"><label for="lecF">Letra</label><select id="lecF">'+LETRAS_L.map(f=>'<option'+(L.fuente===f?' selected':'')+' style="font-family:\''+f+'\'">'+f+'</option>').join('')+'</select></span>'
       +'<span class="grp" role="group" aria-label="Tamaño de letra"><button type="button" data-t="-" aria-label="Letra más chica">A−</button><span id="lecT">'+L.tam+'</span><button type="button" data-t="+" aria-label="Letra más grande">A+</button></span></div>'
       +'<div class="frame libro-marco" id="fr" tabindex="0" aria-label="'+e(m.titulo)+'"><div class="sdoc" id="sd"></div></div>';
-    main.innerHTML=h; sombra($('#sd'),new TextDecoder().decode(bytes(vista(m)))); aplicarLector();
+    main.innerHTML=h;
     main.querySelectorAll('[data-tema]').forEach(b=>b.onclick=()=>{L.tema=b.dataset.tema;guardarLector(L);aplicarLector()});
     $('#lecF').onchange=ev=>{L.fuente=ev.target.value;guardarLector(L);aplicarLector()};
     main.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{L.tam=Math.min(30,Math.max(12,L.tam+(b.dataset.t==='+'?1:-1)));guardarLector(L);aplicarLector()});
     ZOOM=d=>{L.tam=d===0?18:Math.min(30,Math.max(12,L.tam+(d>0?1:-1)));guardarLector(L);aplicarLector()};
+    try{sombra($('#sd'),new TextDecoder().decode(bytes(vista(m))))}catch(er){console.error(er);$('#sd').textContent='No se pudo mostrar el libro: '+er.message}
+    aplicarLector();
   } else if(m.vista==='html'){
     // Word, Excel, PowerPoint y PDF convertidos: se dibujan dentro de la página (Shadow DOM), sin iframe ni blob:,
     // así funcionan también en SharePoint y otros sitios que bloquean marcos
@@ -672,8 +674,10 @@ const TEMAS=[['claro','Blanco',{marco:'#e9e9e9',fondo:'#ffffff',tinta:'#1f1f1f',
   ['sepia','Sepia',{marco:'#e3d9c2',fondo:'#f4ecd8',tinta:'#5b4636',enlace:'#8a4b12',linea:'#e2d5b8'}],
   ['noche','Noche',{marco:'#0b0b0b',fondo:'#1a1a1a',tinta:'#d6d6d6',enlace:'#7fb2e5',linea:'#2c2c2c'}]];
 const LETRAS_L=['Figtree','Plus Jakarta Sans','Montserrat','IBM Plex Sans','Manrope','Urbanist','Syne','Epilogue','Jost','Tenor Sans'];
-function lector(){let L={tema:'claro',fuente:'Figtree',tam:18};try{Object.assign(L,JSON.parse(localStorage.getItem('portal-lector')||'{}'))}catch(er){}return L}
-function guardarLector(L){try{localStorage.setItem('portal-lector',JSON.stringify(L))}catch(er){}}
+// la elección vive en memoria; guardarla es opcional (en blob: o con almacenamiento bloqueado no se puede)
+let LECTOR=null;
+function lector(){if(LECTOR)return LECTOR;LECTOR={tema:'claro',fuente:'Figtree',tam:18};try{Object.assign(LECTOR,JSON.parse(localStorage.getItem('portal-lector')||'{}'))}catch(er){}return LECTOR}
+function guardarLector(L){LECTOR=L;try{localStorage.setItem('portal-lector',JSON.stringify(L))}catch(er){}}
 function aplicarLector(){const L=lector(),t=(TEMAS.find(x=>x[0]===L.tema)||TEMAS[0])[2],sd=$('#sd'),fr=$('#fr');if(!sd)return;
   for(const [k,v] of Object.entries(t))sd.style.setProperty('--lec-'+k,v);
   sd.style.setProperty('--lec-fuente',"'"+L.fuente+"', Figtree, sans-serif");sd.style.setProperty('--lec-tam',L.tam+'px');
