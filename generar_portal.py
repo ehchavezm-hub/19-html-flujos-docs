@@ -428,6 +428,9 @@ header.vh{background:var(--papel);border-bottom:1px solid var(--linea);padding:5
 .rotulo .r-est b{color:var(--ok)}.rotulo .r-est.p b{color:var(--pend)}
 .tipo{display:inline-flex;align-items:center;gap:6px;font-weight:500;color:var(--c)}.tipo::before{content:"";width:7px;height:7px;border-radius:1px;background:var(--c)}
 .actions{display:flex;gap:6px;align-items:center;flex:none}
+.bar.lec label{font-size:11.5px;color:var(--mut);margin-right:4px}.bar.lec select{font:inherit;font-size:12px;min-height:26px;border:1px solid var(--linea);border-radius:var(--r);background:var(--papel);color:var(--tinta);padding:2px 6px}
+.bar .tema.t-claro,.bar .tema.t-claro[aria-pressed=true]{background:#fff;color:#1f1f1f;border-color:var(--linea)}.bar .tema.t-sepia[aria-pressed=true]{background:#f4ecd8;color:#5b4636}.bar .tema.t-noche[aria-pressed=true]{background:#1a1a1a;color:#e6e6e6}.bar .tema.t-sepia{background:#f4ecd8;color:#5b4636}.bar .tema.t-noche{background:#1a1a1a;color:#e6e6e6;border-color:#1a1a1a}.bar .tema[aria-pressed=true]{outline:2px solid var(--acc);outline-offset:1px}
+#lecT{min-width:26px;text-align:center;font-variant-numeric:tabular-nums}
 .bar .nota{margin-left:auto;font-size:10.5px;color:var(--acc-txt);max-width:52%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button,.btn{font:inherit;font-size:12px;font-weight:500;min-height:28px;padding:4px 10px;border-radius:var(--r);border:1px solid var(--linea);background:var(--papel);color:var(--tinta);cursor:pointer;text-decoration:none;touch-action:manipulation;
 transition:border-color .12s,background-color .12s,transform .08s}
@@ -596,6 +599,18 @@ function ver(id){
   } else if((m.tipo==='pdf'&&m.vista!=='html')||m.vista==='pdf'){
     h+='<div class="bar"><span>El zoom, la búsqueda y la impresión del PDF están en la barra del visor.'+(m.vista==='pdf'?' Vista en PDF del archivo original; «Descargar original» baja el '+({word:'Word',excel:'Excel',ppt:'PowerPoint'}[m.tipo])+'.':'')+'</span></div><div class="frame"><iframe title="'+e(m.titulo)+'" src="'+blobUrl(vista(m),'application/pdf')+'"></iframe></div>';
     main.innerHTML=h;
+  } else if(m.tipo==='epub'&&m.vista==='html'){
+    // lector de libros: fondo, letra y tamaño, como Kindle (se recuerda en este navegador)
+    const L=lector();
+    h+='<div class="bar lec"><span class="grp" role="group" aria-label="Fondo">'+TEMAS.map(t=>'<button type="button" data-tema="'+t[0]+'" class="tema t-'+t[0]+'" aria-pressed="'+(L.tema===t[0])+'">'+t[1]+'</button>').join('')+'</span>'
+      +'<span class="grp"><label for="lecF">Letra</label><select id="lecF">'+LETRAS_L.map(f=>'<option'+(L.fuente===f?' selected':'')+' style="font-family:\''+f+'\'">'+f+'</option>').join('')+'</select></span>'
+      +'<span class="grp" role="group" aria-label="Tamaño de letra"><button type="button" data-t="-" aria-label="Letra más chica">A−</button><span id="lecT">'+L.tam+'</span><button type="button" data-t="+" aria-label="Letra más grande">A+</button></span></div>'
+      +'<div class="frame libro-marco" id="fr" tabindex="0" aria-label="'+e(m.titulo)+'"><div class="sdoc" id="sd"></div></div>';
+    main.innerHTML=h; sombra($('#sd'),new TextDecoder().decode(bytes(vista(m)))); aplicarLector();
+    main.querySelectorAll('[data-tema]').forEach(b=>b.onclick=()=>{L.tema=b.dataset.tema;guardarLector(L);aplicarLector()});
+    $('#lecF').onchange=ev=>{L.fuente=ev.target.value;guardarLector(L);aplicarLector()};
+    main.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{L.tam=Math.min(30,Math.max(12,L.tam+(b.dataset.t==='+'?1:-1)));guardarLector(L);aplicarLector()});
+    ZOOM=d=>{L.tam=d===0?18:Math.min(30,Math.max(12,L.tam+(d>0?1:-1)));guardarLector(L);aplicarLector()};
   } else if(m.vista==='html'){
     // Word, Excel, PowerPoint y PDF convertidos: se dibujan dentro de la página (Shadow DOM), sin iframe ni blob:,
     // así funcionan también en SharePoint y otros sitios que bloquean marcos
@@ -653,6 +668,17 @@ window.addEventListener('keydown',ev=>{if(!(ev.ctrlKey||ev.metaKey))return;const
 window.addEventListener('message',ev=>{if(ev.data&&typeof ev.data.pz==='number'&&ZOOM)ZOOM(ev.data.pz)});
 // las vistas HTML van en un iframe: un pequeño script les pasa el Ctrl + rueda al portal
 const PUENTE='<script>addEventListener("wheel",function(e){if(e.ctrlKey){e.preventDefault();parent.postMessage({pz:e.deltaY<0?1:-1},"*")}},{passive:false});addEventListener("keydown",function(e){if(!(e.ctrlKey||e.metaKey))return;var d={"+":1,"=":1,"-":-1,"_":-1,"0":0}[e.key];if(d===undefined)return;e.preventDefault();parent.postMessage({pz:d},"*")});<\/script>';
+const TEMAS=[['claro','Blanco',{marco:'#e9e9e9',fondo:'#ffffff',tinta:'#1f1f1f',enlace:'#005A9C',linea:'#e4e4e4'}],
+  ['sepia','Sepia',{marco:'#e3d9c2',fondo:'#f4ecd8',tinta:'#5b4636',enlace:'#8a4b12',linea:'#e2d5b8'}],
+  ['noche','Noche',{marco:'#0b0b0b',fondo:'#1a1a1a',tinta:'#d6d6d6',enlace:'#7fb2e5',linea:'#2c2c2c'}]];
+const LETRAS_L=['Figtree','Plus Jakarta Sans','Montserrat','IBM Plex Sans','Manrope','Urbanist','Syne','Epilogue','Jost','Tenor Sans'];
+function lector(){let L={tema:'claro',fuente:'Figtree',tam:18};try{Object.assign(L,JSON.parse(localStorage.getItem('portal-lector')||'{}'))}catch(er){}return L}
+function guardarLector(L){try{localStorage.setItem('portal-lector',JSON.stringify(L))}catch(er){}}
+function aplicarLector(){const L=lector(),t=(TEMAS.find(x=>x[0]===L.tema)||TEMAS[0])[2],sd=$('#sd'),fr=$('#fr');if(!sd)return;
+  for(const [k,v] of Object.entries(t))sd.style.setProperty('--lec-'+k,v);
+  sd.style.setProperty('--lec-fuente',"'"+L.fuente+"', Figtree, sans-serif");sd.style.setProperty('--lec-tam',L.tam+'px');
+  if(fr)fr.style.background=t.marco;const lt=$('#lecT');if(lt)lt.textContent=L.tam;
+  main.querySelectorAll('[data-tema]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tema===L.tema))}
 function sombra(host,html){
   const d=new DOMParser().parseFromString(html,'text/html');
   let css=[...d.querySelectorAll('style')].map(x=>x.textContent).join('\n').replace(/@font-face\s*\{[^}]*\}/g,'');

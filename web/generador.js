@@ -151,6 +151,27 @@ function valorCelda(c, X) {
   return {txt: Number.isInteger(n) ? String(n) : String(+n.toPrecision(6)), num: true};
 }
 // ------------------------------------------------------------------ EPUB → HTML
+// Letras para leer libros (incrustadas, sin internet). Nombre visible → archivo
+const LETRAS = [['Figtree', null], ['Plus Jakarta Sans', 'PlusJakartaSans'], ['Montserrat', 'Montserrat'], ['IBM Plex Sans', 'IBMPlexSans'], ['Manrope', 'Manrope'],
+  ['Urbanist', 'Urbanist'], ['Syne', 'Syne'], ['Epilogue', 'Epilogue'], ['Jost', 'Jost'], ['Tenor Sans', 'TenorSans']];
+function fuentesLectura() {
+  return LETRAS.filter(l => l[1] && typeof FUENTES_LECTURA !== 'undefined' && FUENTES_LECTURA[l[1]]).map(([n, f]) =>
+    "@font-face{font-family:'" + n + "';font-style:normal;font-weight:100 900;font-display:swap;src:url(data:font/woff2;base64," + FUENTES_LECTURA[f] + ") format('woff2')}").join('');
+}
+// estilos del libro: se conserva la estructura (negritas, cursivas, márgenes, alineación de títulos e imágenes) y se quita
+// lo que el lector elige (letra, tamaño absoluto, interlineado, colores y fondos), como hace Kindle
+const QUITAR = /^(font-family|line-height|color|background(-color|-image)?|font-size)$/i;
+function limpiarDecl(txt, esCuerpo) {
+  return txt.split(';').map(d => d.trim()).filter(d => { const i = d.indexOf(':'); if (i < 0) return false; const k = d.slice(0, i).trim(), v = d.slice(i + 1).trim();
+    if (/^font-size$/i.test(k)) return /(em|%|rem)\s*(!important)?$/i.test(v) && !esCuerpo;
+    if (QUITAR.test(k)) return false; if (esCuerpo && /^(text-align|margin|padding|width|max-width)/i.test(k)) return false; return true; }).join(';');
+}
+function limpiarCssLibro(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@font-face\s*\{[^}]*\}/gi, '').replace(/@page[^{]*\{[^}]*\}/gi, '')
+    .replace(/([^{}@]+)\{([^{}]*)\}/g, (m, sel, decl) => { const cuerpo = /(^|[\s,>+~])(html|body)\b/i.test(sel);
+      const s2 = sel.replace(/(^|[\s,>+~])html\b/gi, '$1').replace(/(^|[\s,>+~(])body\b/gi, '$1.cap').trim() || '.cap';
+      const d = limpiarDecl(decl, cuerpo); return d ? s2 + '{' + d + '}' : ''; });
+}
 // Un EPUB es un ZIP con capítulos XHTML: se leen en el orden del libro (spine), con sus estilos e imágenes,
 // y se arma una sola página con índice. Las imágenes grandes se reducen.
 async function reducirImg(b, m) {
@@ -177,7 +198,7 @@ async function epubAHtml(u8, titulo) {
   const cssVisto = new Set();
   const cssDe = async (t, dir) => { let o = t.replace(/@import[^;]+;/g, '');
     for (const m of [...o.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)]) { if (/^data:/.test(m[1])) continue; const u = await recurso(unir(dir, decodeURIComponent(m[1].split('#')[0]))); o = o.split(m[0]).join(u ? 'url(' + u + ')' : 'none'); }
-    return o.replace(/(^|[},])\s*(html|body)\b/g, '$1 .libro'); };
+    return limpiarCssLibro(o); };
   const id = new Map(orden.map((it, k) => [it.href, 'c' + k]));
   for (let k = 0; k < orden.length; k++) {
     const it = orden[k], t = await z.texto(it.href); if (!t) continue;
@@ -188,7 +209,9 @@ async function epubAHtml(u8, titulo) {
     for (const st of [...d.getElementsByTagName('style')]) css += await cssDe(st.textContent, dir);
     const body = d.getElementsByTagName('body')[0]; if (!body) continue;
     for (const x of [...body.querySelectorAll('script,iframe,object,embed')]) x.remove();
-    for (const x of [...body.querySelectorAll('*')]) for (const a of [...x.attributes]) if (/^on/i.test(a.name)) x.removeAttribute(a.name);
+    for (const x of [...body.querySelectorAll('*')]) { for (const a of [...x.attributes]) if (/^on/i.test(a.name)) x.removeAttribute(a.name);
+      if (x.hasAttribute('style')) { const st = limpiarDecl(x.getAttribute('style'), false); if (st) x.setAttribute('style', st); else x.removeAttribute('style'); }
+      if (x.localName === 'font') { x.removeAttribute('face'); x.removeAttribute('color'); x.removeAttribute('size'); } }
     for (const im of [...body.querySelectorAll('img,image')]) { const at = im.hasAttribute('src') ? 'src' : im.hasAttribute('href') ? 'href' : 'xlink:href'; const v = im.getAttribute(at) || im.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
       if (v && !/^data:/.test(v)) { const u = await recurso(unir(dir, decodeURIComponent(v))); if (u) { im.setAttribute(im.localName === 'img' ? 'src' : 'href', u); if (at === 'xlink:href') im.removeAttributeNS('http://www.w3.org/1999/xlink', 'href'); } } }
     for (const a of [...body.querySelectorAll('a[href]')]) { const h = a.getAttribute('href'); if (/^(https?:|mailto:)/i.test(h)) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); continue; }
@@ -196,13 +219,32 @@ async function epubAHtml(u8, titulo) {
       a.setAttribute('onclick', ''); a.removeAttribute('onclick'); }
     const tit = (body.querySelector('h1,h2,h3') || {}).textContent; if (tit && tit.trim()) indice += '<li><a href="#c' + k + '">' + esc(tit.trim().slice(0, 120)) + '</a></li>';
     textos.push(body.textContent.replace(/\s+/g, ' '));
-    cuerpo += '<section class="cap" id="c' + k + '">' + new XMLSerializer().serializeToString(body).replace(/^<body[^>]*>|<\/body>$/g, '').replace(/ xmlns(:\w+)?="[^"]*"/g, '') + '</section>';
+    const clsB = (body.getAttribute('class') || '').replace(/[^\w\s-]/g, '');
+    cuerpo += '<section class="cap ' + clsB + '" id="c' + k + '">' + new XMLSerializer().serializeToString(body).replace(/^<body[^>]*>|<\/body>$/g, '').replace(/ xmlns(:\w+)?="[^"]*"/g, '') + '</section>';
   }
   if (!cuerpo) throw new Error('EPUB sin capítulos legibles');
+  // si la mayor parte del texto corrido de un capítulo queda centrado (estilos pensados para otra pantalla), se justifica
+  try { const hoja = new CSSStyleSheet(); hoja.replaceSync(css); const centr = [];
+    for (const r of hoja.cssRules) if (r.style && /center/.test(r.style.textAlign || '')) centr.push(r.selectorText);
+    const dd = new DOMParser().parseFromString('<div>' + cuerpo + '</div>', 'text/html');
+    let cambio = false;
+    for (const sec of dd.querySelectorAll('section.cap')) { let tot = 0, cen = 0;
+      for (const p of sec.querySelectorAll('p,div')) { if (p.querySelector('p,div')) continue; const n = p.textContent.trim().length; if (n < 40) continue; tot += n;
+        let c = /center/.test(p.style.textAlign); if (!c) for (const sl of centr) { try { if (p.matches(sl) || (p.parentElement && p.parentElement.closest(sl) && !p.style.textAlign)) { c = true; break; } } catch (e) {} } if (c) cen += n; }
+      if (tot > 600 && cen > tot * 0.5) { sec.classList.add('texto-corrido'); cambio = true; } }
+    if (cambio) cuerpo = dd.body.firstChild.innerHTML; } catch (e) {}
+  // el lector (fondo, letra y tamaño) se controla con variables CSS que pone el portal
   const page = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>' + esc(tituloLibro) + '</title><style>' +
-    'body{margin:0;background:#f2f2f2;padding:24px 12px}.libro{max-width:760px;margin:0 auto;background:#fff;padding:48px 56px;box-shadow:0 1px 6px #0002;font-family:Georgia,"Times New Roman",serif;font-size:17px;line-height:1.6;color:#222}' +
-    '.libro img,.libro svg{max-width:100%;height:auto}.cap{margin-bottom:48px;padding-bottom:24px;border-bottom:1px solid #eee}.portada h1{font-size:28px;margin:0 0 6px}.portada p{color:#666;margin:0 0 20px}.toc{font-size:15px}' +
-    css + '</style></head><body><div class="libro"><div class="portada"><h1>' + esc(tituloLibro) + '</h1>' + (autor ? '<p>' + esc(autor) + '</p>' : '') +
+    'body{margin:0;padding:28px 12px;background:var(--lec-marco,#e9e9e9)}' +
+    '.libro{max-width:var(--lec-ancho,720px);margin:0 auto;background:var(--lec-fondo,#fff);color:var(--lec-tinta,#1f1f1f);padding:56px 64px;box-shadow:0 1px 8px #0002;' +
+    "font-family:var(--lec-fuente,'Figtree',sans-serif);font-size:var(--lec-tam,18px);line-height:1.7;text-rendering:optimizeLegibility;hyphens:auto;overflow-wrap:break-word}" +
+    '.libro p{margin:0 0 .9em}.libro h1,.libro h2,.libro h3{line-height:1.3;margin:1.4em 0 .6em}.libro h1{font-size:1.6em}.libro h2{font-size:1.35em}.libro h3{font-size:1.15em}' +
+    '.libro a{color:var(--lec-enlace,#005A9C)}.libro img,.libro svg{max-width:100%;height:auto}.libro blockquote{margin:1em 1.5em}' +
+    '.cap{margin:0 0 56px;padding-bottom:28px;border-bottom:1px solid var(--lec-linea,#e4e4e4)}' +
+    '.portada{text-align:center;margin-bottom:48px}.portada h1{font-size:1.9em;margin:0 0 6px}.portada .autor{opacity:.75;margin:0 0 28px}' +
+    '.toc{text-align:left;font-size:.95em;max-width:560px;margin:0 auto}.toc ol{padding-left:1.6em}.toc li{margin:.25em 0}' +
+    limpiarCssLibro('') + css + '.cap.texto-corrido p,.cap.texto-corrido div{text-align:justify!important}' +
+    '</style></head><body><div class="libro"><div class="portada"><h1>' + esc(tituloLibro) + '</h1>' + (autor ? '<p class="autor">' + esc(autor) + '</p>' : '') +
     (indice ? '<nav class="toc"><ol>' + indice + '</ol></nav>' : '') + '</div>' + cuerpo + '</div></body></html>';
   return {page, texto: textos.join(' ')};
 }
@@ -732,7 +774,7 @@ async function construir(entradas, nombreCarpeta, opciones) {
   }
   const ahora = new Date(); const gen = fechaDe(ahora) + ' ' + String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
   const titulo = opciones.titulo || (cfg && cfg.titulo) || nombreCarpeta;
-  const html = PLANTILLA.split('__TITULO__').join(esc(titulo)).split('__FONTFACE__').join(FONTFACE).split('__FONT__').join(FONT)
+  const html = PLANTILLA.split('__TITULO__').join(esc(titulo)).split('__FONTFACE__').join(FONTFACE + (meta.some(m => m.tipo === 'epub') ? fuentesLectura() : '')).split('__FONT__').join(FONT)
     .split('__GENERADO__').join(gen).split('__PROYECTO__').join(cfg && cfg.proyecto ? '<small class="proy">' + esc(cfg.proyecto) + '</small>' : '').split('__SUBTITULO__').join(cfg && cfg.subtitulo ? '<em>' + esc(cfg.subtitulo) + '</em>' : '').split('__BUSCADOR__').join(cfg && !cfg.buscador ? ' hidden' : '').replace('__META__', () => JSON.stringify(meta).replace(/<\//g, '<\\/')).replace('__PAYLOAD__', () => payload.join('\n'));
   return {html, meta};
 }

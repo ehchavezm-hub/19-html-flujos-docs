@@ -11,7 +11,9 @@ from generar_portal import PLANTILLA  # noqa: E402
 ttf = (HERE / 'fuentes' / 'Figtree-VariableFont_wght.ttf').read_bytes()
 base = (HERE / 'web' / 'generador_base.html').read_text(encoding='utf-8')
 js = '\n'.join((HERE / 'web' / n).read_text(encoding='utf-8') for n in ('motor_drawio.js', 'office.js', 'pdf_html.js', 'generador.js'))
+lect = {f.stem: base64.b64encode(f.read_bytes()).decode() for f in sorted((HERE / 'fuentes' / 'lectura').glob('*.woff2'))}
 datos = ('const FIGTREE_B64 = "' + base64.b64encode(ttf).decode() + '";\n'
+         'const FUENTES_LECTURA = ' + json.dumps(lect) + ';\n'
          'const PLANTILLA = ' + json.dumps(PLANTILLA, ensure_ascii=False).replace('</', '<\\/') + ';\n'
          "document.head.insertAdjacentHTML('beforeend', '<style>@font-face{font-family:\\'Figtree\\';font-weight:300 900;"
          "src:url(data:font/ttf;base64,' + FIGTREE_B64 + ') format(\\'truetype\\')}</style>');")

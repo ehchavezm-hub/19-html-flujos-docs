@@ -1,0 +1,1 @@
+Fuentes de lectura (Google Fonts, licencia SIL OFL 1.1): Plus Jakarta Sans, Montserrat, IBM Plex Sans, Manrope, Urbanist, Syne, Epilogue, Jost, Tenor Sans. Recortadas a caracteres latinos y convertidas a WOFF2.
